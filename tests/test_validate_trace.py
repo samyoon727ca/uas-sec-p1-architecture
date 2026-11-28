@@ -486,6 +486,29 @@ class CountClaimsTest(unittest.TestCase):
             self.assertTrue(any(e.startswith("docs/05-threat-model.md:") and msg in e for e in report.errors),
                             report.errors)
 
+    def test_verification_plan_status_sentence_is_checked(self):
+        def edit(rel, text):
+            if rel != "docs/08-verification-plan.md":
+                return text
+            return text.replace("Of the events, 16 are planned and 1 is partly evidenced (VE-02).",
+                                "All events are planned.")
+        report = self.run_on_copy(edit)
+        for fact in ("(planned verification events)", "(partly evidenced verification events)"):
+            self.assertTrue(any(e.startswith("docs/08-verification-plan.md") and fact in e and "matches nothing" in e
+                                for e in report.errors), report.errors)
+
+    def test_per_event_requirement_facts(self):
+        events = {"VE-01": {"req_ids": "SR-001; SR-002", "status": "planned"},
+                  "VE-02": {"req_ids": "SR-002; SR-003; SR-004", "status": "partly evidenced"}}
+        catalogs = {"emb3d": {"TID-101"}, "attack_ics": {"T0800", "T0801"}, "resiliency": set()}
+        facts = vt.count_facts({}, {}, {}, events, catalogs)
+        self.assertEqual(facts["requirements verified by VE-01"], 2)
+        self.assertEqual(facts["requirements verified by VE-02"], 3)
+        self.assertEqual(facts["requirements verified by VE-01 and VE-02"], 4)
+        self.assertEqual(facts["partly evidenced verification events"], 1)
+        self.assertEqual(facts["EMB3D catalog threats"], 1)
+        self.assertEqual(facts["ATT&CK for ICS catalog techniques"], 2)
+
     def test_unrelated_component_and_method_phrases_are_not_claims(self):
         def edit(rel, text):
             if rel in ("README.md", "brief/pdr-brief.md"):

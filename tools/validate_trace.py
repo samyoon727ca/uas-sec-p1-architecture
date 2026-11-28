@@ -433,6 +433,8 @@ def count_facts(elements, threats, reqs, events, catalogs) -> dict[str, int]:
         "resiliency approaches used": len(approaches),
         "resiliency techniques": len({a.split(":")[0] for a in catalogs["resiliency"]}),
         "resiliency approaches": len(catalogs["resiliency"]),
+        "EMB3D catalog threats": len(catalogs["emb3d"]),
+        "ATT&CK for ICS catalog techniques": len(catalogs["attack_ics"]),
     }
     for mi in sorted(MISSION_IMPACT):
         facts[f"{mi} threats"] = sum(t["mission_impact"] == mi for t in threats.values())
@@ -443,6 +445,11 @@ def count_facts(elements, threats, reqs, events, catalogs) -> dict[str, int]:
         facts[f"requirements verified by {method}"] = sum(r["verification"] == method for r in reqs.values())
     for repo in sorted({r["evidence_repo"] for r in reqs.values()}):
         facts[f"requirements with evidence repo {repo}"] = sum(r["evidence_repo"] == repo for r in reqs.values())
+    verified = {vid: set(split_multi(e["req_ids"])) for vid, e in events.items()}
+    for a in sorted(verified):
+        facts[f"requirements verified by {a}"] = len(verified[a])
+        for b in sorted(v for v in verified if v > a):
+            facts[f"requirements verified by {a} and {b}"] = len(verified[a] | verified[b])
     return facts
 
 
@@ -529,6 +536,10 @@ COUNT_CLAIMS = [
     ("docs/06-cyber-resiliency.md", r"\bstates the totals as \d+ techniques and (\d+) approaches", "resiliency approaches"),
     ("docs/08-verification-plan.md", r"^Every one of the (\d+) requirements is covered", "requirements"),
     ("docs/08-verification-plan.md", r"\bat least one of (\d+) verification events\.", "verification events"),
+    ("docs/08-verification-plan.md", r"\bOf the events, (\d+) are planned and \d+ (?:is|are) partly evidenced\b",
+     "planned verification events"),
+    ("docs/08-verification-plan.md", r"\bOf the events, \d+ are planned and (\d+) (?:is|are) partly evidenced\b",
+     "partly evidenced verification events"),
     ("docs/GUIDE.md", r"\bAll (\d+) VEs and \d+ requirements are allocated here", "verification events"),
     ("docs/GUIDE.md", r"\bAll \d+ VEs and (\d+) requirements are allocated here", "requirements"),
     ("docs/GUIDE.md", r"\blists the (\d+) data-flow-diagram elements \(", "elements"),
@@ -543,6 +554,17 @@ COUNT_CLAIMS = [
     ("docs/series-alignment.md", r"^\| P6 \| [^|\n]+ \| [^|\n]*; (\d+) requirements \|", "requirements with evidence repo P6"),
     ("docs/series-alignment.md", r"\bP1 gives P4 three VEs covering (\d+) requirements\.", "requirements with evidence repo P4"),
     ("docs/series-alignment.md", r"\binspections of the FC, GCS and MSS, (\d+) requirements\)", "requirements with evidence repo P6"),
+    ("docs/series-alignment.md", r"\bthe (\d+) requirements they verify move with them\.",
+     "requirements verified by VE-09 and VE-11"),
+    ("docs/series-alignment.md", r"\bP4 row drops to VE-10 \((\d+) requirements\)", "requirements verified by VE-10"),
+    ("docs/series-alignment.md", r"\bP4 row drops to VE-09 and VE-10 \((\d+) requirements\)",
+     "requirements verified by VE-09 and VE-10"),
+    ("docs/series-alignment.md", r"\bthe VE count in the README \(\"(\d+) verification events\"\)", "verification events"),
+    ("docs/references.md", r"\(`TID-###`\); (\d+) threats pinned in\b", "EMB3D catalog threats"),
+    ("docs/references.md", r"\bTechnique IDs; (\d+) live techniques pinned in\b", "ATT&CK for ICS catalog techniques"),
+    ("docs/references.md", r"\| The (\d+) techniques \(Table D-2\)", "resiliency techniques"),
+    ("docs/references.md", r"\btechniques \(Table D-2\) and (\d+) implementation approaches \(Table D-4\)",
+     "resiliency approaches"),
 ]
 
 
@@ -751,8 +773,8 @@ def check_priority_threats(root: Path, threats: dict, reqs: dict,
 
 def validate(data_dir: Path, allow_unanalyzed: bool = False, root: Path | None = None) -> Report:
     """Validate data_dir. If root is given, also check the counts and
-    priority-threat tables in README.md, brief/pdr-brief.md and
-    docs/05-threat-model.md against the data."""
+    priority-threat tables in README.md, brief/pdr-brief.md and docs/
+    against the data."""
     report = Report()
     loaded = {name: load(data_dir / name, report) for name in SCHEMAS}
     catalogs = load_catalogs(data_dir, report)
