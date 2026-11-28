@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import validate_trace as vt  # noqa: E402
 
+# Every file the doc checks read, relative to the repo root.
+DOC_FILES = sorted({rel for rel, _, _ in vt.COUNT_CLAIMS} | {rel for rel, _, _ in vt.PRIORITY_THREAT_TABLES})
+
 
 def element(eid, etype, **kw):
     row = {c: "" for c in vt.SCHEMAS["elements.csv"]}
@@ -427,13 +430,13 @@ class ValidatorTest(unittest.TestCase):
 
 
 class CountClaimsTest(unittest.TestCase):
-    """README.md and brief/pdr-brief.md counts are checked against data/."""
+    """README.md, brief/pdr-brief.md and docs/ counts are checked against data/."""
 
     def run_on_copy(self, edit=None):
-        """Validate the repo's data against copies of README.md, the brief and
-        docs/05-threat-model.md, after edit(rel, text) -> text is applied."""
+        """Validate the repo's data against copies of the checked docs, after
+        edit(rel, text) -> text is applied to each copy."""
         with tempfile.TemporaryDirectory() as tmp:
-            for rel in ("README.md", "brief/pdr-brief.md", "docs/05-threat-model.md"):
+            for rel in DOC_FILES:
                 dest = Path(tmp) / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 text = (ROOT / rel).read_text(encoding="utf-8")
@@ -470,6 +473,50 @@ class CountClaimsTest(unittest.TestCase):
                     report = self.run_on_copy(lambda r, t: edited if r == rel else t)
                     self.assertTrue(any(e.startswith(f"{rel}:") and f"states {bumped} {fact}," in e
                                         for e in report.errors), report.errors)
+
+    def test_threat_model_framework_counts_are_checked(self):
+        def edit(rel, text):
+            if rel != "docs/05-threat-model.md":
+                return text
+            return (text.replace("44 threats carry an EMB3D ID", "43 threats carry an EMB3D ID")
+                        .replace("53 threats carry a technique ID", "52 threats carry a technique ID"))
+        report = self.run_on_copy(edit)
+        for msg in ("states 43 threats with an EMB3D ID, but data/ has 44",
+                    "states 52 threats with an ATT&CK for ICS ID, but data/ has 53"):
+            self.assertTrue(any(e.startswith("docs/05-threat-model.md:") and msg in e for e in report.errors),
+                            report.errors)
+
+    def test_verification_plan_status_sentence_is_checked(self):
+        def edit(rel, text):
+            if rel != "docs/08-verification-plan.md":
+                return text
+            return text.replace("Of the events, 16 are planned and 1 is partly evidenced (VE-02).",
+                                "All events are planned.")
+        report = self.run_on_copy(edit)
+        for fact in ("(planned verification events)", "(partly evidenced verification events)"):
+            self.assertTrue(any(e.startswith("docs/08-verification-plan.md") and fact in e and "matches nothing" in e
+                                for e in report.errors), report.errors)
+
+    def test_per_event_requirement_facts(self):
+        events = {"VE-01": {"req_ids": "SR-001; SR-002", "status": "planned"},
+                  "VE-02": {"req_ids": "SR-002; SR-003; SR-004", "status": "partly evidenced"}}
+        catalogs = {"emb3d": {"TID-101"}, "attack_ics": {"T0800", "T0801"}, "resiliency": set()}
+        facts = vt.count_facts({}, {}, {}, events, catalogs)
+        self.assertEqual(facts["requirements verified by VE-01"], 2)
+        self.assertEqual(facts["requirements verified by VE-02"], 3)
+        self.assertEqual(facts["requirements verified by VE-01 and VE-02"], 4)
+        self.assertEqual(facts["partly evidenced verification events"], 1)
+        self.assertEqual(facts["EMB3D catalog threats"], 1)
+        self.assertEqual(facts["ATT&CK for ICS catalog techniques"], 2)
+
+    def test_unrelated_component_and_method_phrases_are_not_claims(self):
+        def edit(rel, text):
+            if rel in ("README.md", "brief/pdr-brief.md"):
+                return text + "\nThe FC 2 ports, CC 99 build, MSS 7 disks, GCS 1 laptop, Test 3, " \
+                              "Inspection 4 and Demonstration 5 are unrelated.\n"
+            return text
+        report = self.run_on_copy(edit)
+        self.assertEqual(report.errors, [])
 
     def test_element_count_is_checked(self):
         def edit(rel, text):
@@ -516,13 +563,12 @@ class CountClaimsTest(unittest.TestCase):
             shutil.copytree(ROOT / "data", Path(tmp) / "data")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(vt.main(["--data-dir", str(Path(tmp) / "data"), "--root", str(ROOT)]), 0)
+            for rel in DOC_FILES:
+                (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / rel, Path(tmp) / rel)
             (Path(tmp) / "README.md").write_text(
                 (ROOT / "README.md").read_text(encoding="utf-8").replace("42 MI-1, ", "41 MI-1, "),
                 encoding="utf-8")
-            (Path(tmp) / "brief").mkdir()
-            shutil.copy(ROOT / "brief" / "pdr-brief.md", Path(tmp) / "brief" / "pdr-brief.md")
-            (Path(tmp) / "docs").mkdir()
-            shutil.copy(ROOT / "docs" / "05-threat-model.md", Path(tmp) / "docs" / "05-threat-model.md")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(vt.main(["--data-dir", str(ROOT / "data"), "--root", tmp]), 1)
@@ -544,7 +590,7 @@ class PriorityThreatTablesTest(unittest.TestCase):
         """Validate the repo's data against copies of the checked docs after
         edit(rel, text) -> text is applied to each copy."""
         with tempfile.TemporaryDirectory() as tmp:
-            for rel in ("README.md", "brief/pdr-brief.md", "docs/05-threat-model.md"):
+            for rel in DOC_FILES:
                 dest = Path(tmp) / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 text = (ROOT / rel).read_text(encoding="utf-8")

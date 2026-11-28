@@ -6,7 +6,7 @@ dispositions, requirement quality, STRIDE-per-element applicability and
 coverage, verification coverage, the series manifest, that EMB3D, ATT&CK
 for ICS and NIST SP 800-160 Vol. 2 entries exist in the pinned catalogs
 under data/catalogs/, and that the counts and priority-threat tables in
-README.md, brief/pdr-brief.md and docs/05-threat-model.md match data/.
+README.md, brief/pdr-brief.md and docs/ match data/.
 Exits 1 if any error is found. Standard library only.
 
 Usage:
@@ -412,7 +412,7 @@ def check_closure(elements, threats, reqs, links, report: Report, allow_unanalyz
 
 
 def count_facts(elements, threats, reqs, events, catalogs) -> dict[str, int]:
-    """The counts that README.md and brief/pdr-brief.md state, from data/."""
+    """The counts that README.md, brief/pdr-brief.md and docs/ state, from data/."""
     approaches = {a for r in reqs.values() for a in split_multi(r["resiliency_approach"])}
     facts = {
         "elements": len(elements),
@@ -423,13 +423,18 @@ def count_facts(elements, threats, reqs, events, catalogs) -> dict[str, int]:
         "accepted threats": sum(t["disposition"] == "accept" for t in threats.values()),
         "threats with an EMB3D ID": sum(bool(split_multi(t["emb3d"])) for t in threats.values()),
         "threats with an ATT&CK for ICS ID": sum(bool(split_multi(t["attack_ics"])) for t in threats.values()),
+        "threats with no framework ID": sum(not split_multi(t["emb3d"]) and not split_multi(t["attack_ics"])
+                                            for t in threats.values()),
         "requirements": len(reqs),
         "verification events": len(events),
         "planned verification events": sum(e["status"] == "planned" for e in events.values()),
+        "partly evidenced verification events": sum(e["status"] == "partly evidenced" for e in events.values()),
         "resiliency techniques used": len({a.split(":")[0] for a in approaches}),
         "resiliency approaches used": len(approaches),
         "resiliency techniques": len({a.split(":")[0] for a in catalogs["resiliency"]}),
         "resiliency approaches": len(catalogs["resiliency"]),
+        "EMB3D catalog threats": len(catalogs["emb3d"]),
+        "ATT&CK for ICS catalog techniques": len(catalogs["attack_ics"]),
     }
     for mi in sorted(MISSION_IMPACT):
         facts[f"{mi} threats"] = sum(t["mission_impact"] == mi for t in threats.values())
@@ -440,10 +445,17 @@ def count_facts(elements, threats, reqs, events, catalogs) -> dict[str, int]:
         facts[f"requirements verified by {method}"] = sum(r["verification"] == method for r in reqs.values())
     for repo in sorted({r["evidence_repo"] for r in reqs.values()}):
         facts[f"requirements with evidence repo {repo}"] = sum(r["evidence_repo"] == repo for r in reqs.values())
+    verified = {vid: set(split_multi(e["req_ids"])) for vid, e in events.items()}
+    for a in sorted(verified):
+        facts[f"requirements verified by {a}"] = len(verified[a])
+        for b in sorted(v for v in verified if v > a):
+            facts[f"requirements verified by {a} and {b}"] = len(verified[a] | verified[b])
     return facts
 
 
-# Every place README.md and brief/pdr-brief.md state a count taken from data/:
+# Every place README.md, brief/pdr-brief.md and the hand-written text of docs/
+# state a count taken from data/ (counts inside render_views.py's generated
+# blocks are computed, so they are not listed):
 # (file relative to the repo root, regex with exactly one group capturing the
 # number, fact from count_facts). Each pattern must match at least once, so a
 # reworded sentence fails here instead of going unchecked; update its pattern
@@ -462,13 +474,13 @@ COUNT_CLAIMS = [
     ("README.md", r"\b(\d+) are mitigated\b", "mitigated threats"),
     ("README.md", r"\b(\d+) accepted with rationale", "accepted threats"),
     ("README.md", r"^(\d+) derived \"shall\" requirements", "requirements"),
-    ("README.md", r"\bCC (\d+)\b", "requirements allocated to CMP-CC"),
-    ("README.md", r"\bMSS (\d+)\b", "requirements allocated to CMP-MSS"),
-    ("README.md", r"\bFC (\d+)\b", "requirements allocated to CMP-FC"),
-    ("README.md", r"\bGCS (\d+)\b", "requirements allocated to CMP-GCS"),
-    ("README.md", r"\bTest (\d+)\b", "requirements verified by T"),
-    ("README.md", r"\bInspection (\d+)\b", "requirements verified by I"),
-    ("README.md", r"\bDemonstration (\d+)\b", "requirements verified by D"),
+    ("README.md", r"\ballocated to one component \(CC (\d+), ", "requirements allocated to CMP-CC"),
+    ("README.md", r"\ballocated to one component \([^)\n]*\bMSS (\d+)\b", "requirements allocated to CMP-MSS"),
+    ("README.md", r"\ballocated to one component \([^)\n]*\bFC (\d+)\b", "requirements allocated to CMP-FC"),
+    ("README.md", r"\ballocated to one component \([^)\n]*\bGCS (\d+)\)", "requirements allocated to CMP-GCS"),
+    ("README.md", r"\bnames a verification method \(Test (\d+), ", "requirements verified by T"),
+    ("README.md", r"\bnames a verification method \([^)\n]*\bInspection (\d+)\b", "requirements verified by I"),
+    ("README.md", r"\bnames a verification method \([^)\n]*\bDemonstration (\d+)\)", "requirements verified by D"),
     ("README.md", r"\buses (\d+) of the \d+ NIST SP 800-160", "resiliency techniques used"),
     ("README.md", r"\buses \d+ of the (\d+) NIST SP 800-160", "resiliency techniques"),
     ("README.md", r"^(\d+) verification events cover all \d+ requirements", "verification events"),
@@ -486,13 +498,13 @@ COUNT_CLAIMS = [
     ("brief/pdr-brief.md", r"\b(\d+) mitigated, ", "mitigated threats"),
     ("brief/pdr-brief.md", r"\b(\d+) accepted with rationale", "accepted threats"),
     ("brief/pdr-brief.md", r"^## 6\. Requirements: (\d+) derived", "requirements"),
-    ("brief/pdr-brief.md", r"\bCC (\d+)\b", "requirements allocated to CMP-CC"),
-    ("brief/pdr-brief.md", r"\bMSS (\d+)\b", "requirements allocated to CMP-MSS"),
-    ("brief/pdr-brief.md", r"\bFC (\d+)\b", "requirements allocated to CMP-FC"),
-    ("brief/pdr-brief.md", r"\bGCS (\d+)\b", "requirements allocated to CMP-GCS"),
-    ("brief/pdr-brief.md", r"\bTest (\d+)\b", "requirements verified by T"),
-    ("brief/pdr-brief.md", r"\bInspection (\d+)\b", "requirements verified by I"),
-    ("brief/pdr-brief.md", r"\bDemonstration (\d+)\b", "requirements verified by D"),
+    ("brief/pdr-brief.md", r"^- \*\*Allocation:\*\* CC (\d+) ", "requirements allocated to CMP-CC"),
+    ("brief/pdr-brief.md", r"^- \*\*Allocation:\*\* [^\n]*\bMSS (\d+)\b", "requirements allocated to CMP-MSS"),
+    ("brief/pdr-brief.md", r"^- \*\*Allocation:\*\* [^\n]*\bFC (\d+)\b", "requirements allocated to CMP-FC"),
+    ("brief/pdr-brief.md", r"^- \*\*Allocation:\*\* [^\n]*\bGCS (\d+)\.", "requirements allocated to CMP-GCS"),
+    ("brief/pdr-brief.md", r"^- \*\*Method:\*\* Test (\d+) ", "requirements verified by T"),
+    ("brief/pdr-brief.md", r"^- \*\*Method:\*\* [^\n]*\bInspection (\d+)\b", "requirements verified by I"),
+    ("brief/pdr-brief.md", r"^- \*\*Method:\*\* [^\n]*\bDemonstration (\d+)\.", "requirements verified by D"),
     ("brief/pdr-brief.md", r"\b(\d+) of \d+ techniques, through", "resiliency techniques used"),
     ("brief/pdr-brief.md", r"\b\d+ of (\d+) techniques, through", "resiliency techniques"),
     ("brief/pdr-brief.md", r"\bthrough (\d+) of \d+ approaches", "resiliency approaches used"),
@@ -504,6 +516,55 @@ COUNT_CLAIMS = [
     ("brief/pdr-brief.md", r"^\| P4 \| [^|\n]+ \| (\d+) \|", "requirements with evidence repo P4"),
     ("brief/pdr-brief.md", r"^\| P5 \| [^|\n]+ \| (\d+) \|", "requirements with evidence repo P5"),
     ("brief/pdr-brief.md", r"^\| P6 \| [^|\n]+ \| (\d+) \|", "requirements with evidence repo P6"),
+    ("docs/05-threat-model.md", r"\barchitecture: (\d+) threats on \d+ elements\.", "threats"),
+    ("docs/05-threat-model.md", r"\barchitecture: \d+ threats on (\d+) elements\.", "STRIDE elements"),
+    ("docs/05-threat-model.md", r"\bthreats on \d+ elements\. (\d+) threats are mitigated", "mitigated threats"),
+    ("docs/05-threat-model.md", r"\bderived requirements and (\d+) are accepted\.", "accepted threats"),
+    ("docs/05-threat-model.md", r"\b(\d+) are rated MI-1\b", "MI-1 threats"),
+    ("docs/05-threat-model.md", r"\bconcentrate on the CC \((\d+) of \d+\)", "requirements allocated to CMP-CC"),
+    ("docs/05-threat-model.md", r"\bconcentrate on the CC \(\d+ of (\d+)\)", "requirements"),
+    ("docs/05-threat-model.md", r"\b(\d+) threats carry an EMB3D ID\b", "threats with an EMB3D ID"),
+    ("docs/05-threat-model.md", r"\b(\d+) threats carry a technique ID\b", "threats with an ATT&CK for ICS ID"),
+    ("docs/05-threat-model.md", r"^- \*\*No mapping:\*\* (\d+) threats have no good fit", "threats with no framework ID"),
+    ("docs/06-cyber-resiliency.md", r"^The design uses (\d+) of the \d+ cyber resiliency techniques",
+     "resiliency techniques used"),
+    ("docs/06-cyber-resiliency.md", r"^The design uses \d+ of the (\d+) cyber resiliency techniques",
+     "resiliency techniques"),
+    ("docs/06-cyber-resiliency.md", r"\bthrough (\d+) of its \d+ implementation approaches", "resiliency approaches used"),
+    ("docs/06-cyber-resiliency.md", r"\bthrough \d+ of its (\d+) implementation approaches", "resiliency approaches"),
+    ("docs/06-cyber-resiliency.md", r"\bstates the totals as (\d+) techniques and \d+ approaches", "resiliency techniques"),
+    ("docs/06-cyber-resiliency.md", r"\bstates the totals as \d+ techniques and (\d+) approaches", "resiliency approaches"),
+    ("docs/08-verification-plan.md", r"^Every one of the (\d+) requirements is covered", "requirements"),
+    ("docs/08-verification-plan.md", r"\bat least one of (\d+) verification events\.", "verification events"),
+    ("docs/08-verification-plan.md", r"\bOf the events, (\d+) are planned and \d+ (?:is|are) partly evidenced\b",
+     "planned verification events"),
+    ("docs/08-verification-plan.md", r"\bOf the events, \d+ are planned and (\d+) (?:is|are) partly evidenced\b",
+     "partly evidenced verification events"),
+    ("docs/GUIDE.md", r"\bAll (\d+) VEs and \d+ requirements are allocated here", "verification events"),
+    ("docs/GUIDE.md", r"\bAll \d+ VEs and (\d+) requirements are allocated here", "requirements"),
+    ("docs/GUIDE.md", r"\blists the (\d+) data-flow-diagram elements \(", "elements"),
+    ("docs/GUIDE.md", r"\bdata-flow-diagram elements \((\d+) STRIDE elements plus", "STRIDE elements"),
+    ("docs/GUIDE.md", r"\bSTRIDE elements plus (\d+) trust boundaries\)", "trust boundaries"),
+    ("docs/GUIDE.md", r"`data/threats\.csv` holds (\d+) threats\b", "threats"),
+    ("docs/GUIDE.md", r"`data/requirements\.csv` (\d+) requirements\b", "requirements"),
+    ("docs/GUIDE.md", r"`data/verification\.csv` the (\d+) VEs\b", "verification events"),
+    ("docs/GUIDE.md", r"\bNo requirement is verified yet: (\d+) VEs are `planned`", "planned verification events"),
+    ("docs/series-alignment.md", r"^\| P4 \| [^|\n]+ \| [^|\n]*; (\d+) requirements \|", "requirements with evidence repo P4"),
+    ("docs/series-alignment.md", r"^\| P5 \| [^|\n]+ \| [^|\n]*; (\d+) requirements \|", "requirements with evidence repo P5"),
+    ("docs/series-alignment.md", r"^\| P6 \| [^|\n]+ \| [^|\n]*; (\d+) requirements \|", "requirements with evidence repo P6"),
+    ("docs/series-alignment.md", r"\bP1 gives P4 three VEs covering (\d+) requirements\.", "requirements with evidence repo P4"),
+    ("docs/series-alignment.md", r"\binspections of the FC, GCS and MSS, (\d+) requirements\)", "requirements with evidence repo P6"),
+    ("docs/series-alignment.md", r"\bthe (\d+) requirements they verify move with them\.",
+     "requirements verified by VE-09 and VE-11"),
+    ("docs/series-alignment.md", r"\bP4 row drops to VE-10 \((\d+) requirements\)", "requirements verified by VE-10"),
+    ("docs/series-alignment.md", r"\bP4 row drops to VE-09 and VE-10 \((\d+) requirements\)",
+     "requirements verified by VE-09 and VE-10"),
+    ("docs/series-alignment.md", r"\bthe VE count in the README \(\"(\d+) verification events\"\)", "verification events"),
+    ("docs/references.md", r"\(`TID-###`\); (\d+) threats pinned in\b", "EMB3D catalog threats"),
+    ("docs/references.md", r"\bTechnique IDs; (\d+) live techniques pinned in\b", "ATT&CK for ICS catalog techniques"),
+    ("docs/references.md", r"\| The (\d+) techniques \(Table D-2\)", "resiliency techniques"),
+    ("docs/references.md", r"\btechniques \(Table D-2\) and (\d+) implementation approaches \(Table D-4\)",
+     "resiliency approaches"),
 ]
 
 
@@ -712,8 +773,8 @@ def check_priority_threats(root: Path, threats: dict, reqs: dict,
 
 def validate(data_dir: Path, allow_unanalyzed: bool = False, root: Path | None = None) -> Report:
     """Validate data_dir. If root is given, also check the counts and
-    priority-threat tables in README.md, brief/pdr-brief.md and
-    docs/05-threat-model.md against the data."""
+    priority-threat tables in README.md, brief/pdr-brief.md and docs/
+    against the data."""
     report = Report()
     loaded = {name: load(data_dir / name, report) for name in SCHEMAS}
     catalogs = load_catalogs(data_dir, report)
@@ -749,13 +810,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--root", type=Path, default=None,
-        help="folder holding README.md, brief/pdr-brief.md and docs/05-threat-model.md "
+        help="folder holding README.md, brief/pdr-brief.md and docs/ "
              "for the doc checks (default: the parent of --data-dir)",
     )
     parser.add_argument(
         "--skip-counts", action="store_true",
         help="don't check the counts or priority-threat tables in README.md, "
-             "brief/pdr-brief.md and docs/05-threat-model.md",
+             "brief/pdr-brief.md and docs/",
     )
     parser.add_argument(
         "--allow-unanalyzed", action="store_true",

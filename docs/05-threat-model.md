@@ -30,8 +30,8 @@ The data lives in [`data/threats.csv`](../data/threats.csv). Mitigating requirem
 So a threat that ends with full C2 rates MI-1 however hard it is to carry out. Priority (§5.3) combines the rating with how exposed the path is.
 
 **Framework mapping.** IDs are taken from, and validated against, pinned catalogs ([`data/catalogs/`](../data/catalogs/)):
-- **MITRE EMB3D v2.0.2** [EMB3D] for threats to embedded devices and their storage: FC, CC, radios and peripherals. 43 threats carry an EMB3D ID. The GCS and MSS are general-purpose hosts, so EMB3D is not applied to threats against them. Where a device attacks the MSS or must verify its output (THR-041, THR-061, THR-062), the device-side EMB3D threat is cited.
-- **MITRE ATT&CK for ICS v19.2** [ATTACK-ICS] where command, control, reporting or the engineering workflow applies. 52 threats carry a technique ID. Revoked IDs are not used: T0855 and T0856 are now T1692.001 and T1692.002, and T0839 and T0857 are now T1693.002 and T1693.001.
+- **MITRE EMB3D v2.0.2** [EMB3D] for threats to embedded devices and their storage: FC, CC, radios and peripherals. 44 threats carry an EMB3D ID. The GCS and MSS are general-purpose hosts, so EMB3D is not applied to threats against them. Where a device attacks the MSS or must verify its output (THR-041, THR-061, THR-062), the device-side EMB3D threat is cited.
+- **MITRE ATT&CK for ICS v19.2** [ATTACK-ICS] where command, control, reporting or the engineering workflow applies. 53 threats carry a technique ID. Revoked IDs are not used: T0855 and T0856 are now T1692.001 and T1692.002, and T0839 and T0857 are now T1693.002 and T1693.001.
 - **No mapping:** 8 threats have no good fit in either framework. They are:
   - the attribution threats THR-004, THR-018 and THR-022;
   - GNSS spoofing and jamming (THR-024, THR-054); neither framework covers attacks on satellite navigation signals;

@@ -1,6 +1,6 @@
 # 8. Verification plan
 
-Every one of the 45 requirements is covered by at least one of 17 verification events. Each event uses the same method and evidence repo as the requirements it verifies, and the validator enforces that. All events are planned. Their results arrive as P2–P6 produce evidence. When an event passes or fails, its row in `verification.csv` links the evidence at a pinned commit in the repo that produced it, and the Status column in §8.1 links to it.
+Every one of the 45 requirements is covered by at least one of 17 verification events. Each event uses the same method and evidence repo as the requirements it verifies, and the validator enforces that. Of the events, 16 are planned and 1 is partly evidenced (VE-02). Their results arrive as P2–P6 produce evidence. When an event passes or fails, its row in `verification.csv` links the evidence at a pinned commit in the repo that produced it, and the Status column in §8.1 links to it.
 
 The events live in [`data/verification.csv`](../data/verification.csv), with their procedures and pass criteria. Each requirement in [`data/requirements.csv`](../data/requirements.csv) names a verification method and the repo that produces the evidence:
 
