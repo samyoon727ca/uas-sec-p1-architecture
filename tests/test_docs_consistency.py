@@ -61,20 +61,37 @@ def still_open_items(text: str) -> list[str]:
         raise AssertionError("README.md has no 'Still open' list")
     items = []
     for line in lines[start + 1:]:
+        if not line.strip():
+            continue
         if line.startswith("- "):
             items.append(line)
-        elif items or line.strip():
+        elif items and line.startswith(("  ", "\t")):
+            items[-1] += " " + line.strip()
+        else:
             break
     return items
 
 
-# Phrasing that claims an item under "Still open" is already closed; "to be
-# closed by/in" and "to be resolved" are future tense and stay allowed.
-SAYS_CLOSED = re.compile(
-    r"(?<!to be )\b(?:closed\s+(?:by|in)|resolved)\b|\bcloses\b",
+CLOSURE_WORDS = re.compile(r"\b(?:closed\s+(?:by|in)|resolved|closes)\b", re.I)
+OPEN_PREFIX = re.compile(
+    r"\b(?:until|unless|if|when|once)\b|"
+    r"(?:\b(?:not|never)|n['’]t)(?:\s+yet)?(?:\s+(?:be|been))?\s*$|"
+    r"\b(?:to|will|would|could|can|may|might|should|must)\s+be\s*$",
     re.I,
 )
 VE_REF = re.compile(r"\bVE-\d+\b")
+
+
+def says_closed(item: str) -> bool:
+    """Look for a closure claim within its clause so 'not yet resolved' or
+    'until VE-02 closes it' doesn't mask a separate affirmative claim."""
+    for clause in re.split(r"[.,;:!?]|\bbut\b", item, flags=re.I):
+        for claim in CLOSURE_WORDS.finditer(clause):
+            if OPEN_PREFIX.search(clause[:claim.start()]):
+                continue
+            if not re.search(r"\b(?:if|unless)\b", clause[claim.end():], re.I):
+                return True
+    return False
 
 
 def verification_statuses(path: Path) -> dict[str, str]:
@@ -89,7 +106,7 @@ def still_open_problems(items: list[str], ve_statuses: dict[str, str]) -> list[s
     data/verification.csv."""
     problems = []
     for item in items:
-        if SAYS_CLOSED.search(item):
+        if says_closed(item):
             problems.append(f"says closed: {item}")
         for ve_id in dict.fromkeys(VE_REF.findall(item)):
             status = ve_statuses.get(ve_id)
@@ -103,9 +120,11 @@ def still_open_problems(items: list[str], ve_statuses: dict[str, str]) -> list[s
 # Java/JDK version mentions, including comparators (e.g. "Java >= 21") and
 # trailing qualifiers (e.g. "JDK 21+", "Java 21 or newer", "Java 21 only").
 JAVA_VERSION = re.compile(
-    r"\b(?:Java|JDK)(?:\s*(>=?|<=?|[≥≤])\s*|\s+)(\d+)(?:\.\d+)*\b(\+|\s+(?:or\s+(?:later|newer)|only)\b)?",
+    r"\b(?:Java|JDK)(?:\s*(>=?|<=?|[≥≤])\s*|\s+)(\d+)(?:u\d+|(?:\.\d+)*)\b"
+    r"(\+|\s+(?:or\s+(?:later|newer)|only)\b)?",
     re.I,
 )
+SYSML_JAVA_REQUIREMENT = re.compile(r"\*\*Requirements\.\*\*[ \t]+(?:Java|JDK)[ \t]+\d+")
 
 
 def java_version_problems(text: str, ci_major: str) -> list[str]:
@@ -253,7 +272,7 @@ class JavaVersionTest(unittest.TestCase):
         self.assertEqual(len(majors), 1, f"expected one java-version in validate.yml, found {majors}")
         (ci,) = majors
         sysml = read(ROOT / "model" / "sysml" / "README.md")
-        self.assertRegex(sysml, r"\*\*Requirements\.\*\* Java \d+")
+        self.assertRegex(sysml, SYSML_JAVA_REQUIREMENT)
         for path in (ROOT / "model" / "sysml" / "README.md", ROOT / "README.md", ROOT / "docs" / "GUIDE.md"):
             name = path.relative_to(ROOT).as_posix()
             text = read(path)
@@ -287,6 +306,15 @@ class JavaVersionTest(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertTrue(java_version_problems(text, "21"))
+
+    def test_update_version_is_checked_alongside_ci_version(self):
+        text = "CI uses Java 21. Locally, use Java 8u402."
+        self.assertEqual(java_version_problems(text, "21"), ["Java 8u402"])
+        self.assertEqual(java_version_problems("JDK 8u402", "8"), [])
+
+    def test_sysml_requirements_line_allows_jdk(self):
+        self.assertRegex("- **Requirements.** JDK 21:", SYSML_JAVA_REQUIREMENT)
+        self.assertNotRegex("- **Requirements.** See below.\nJDK 21", SYSML_JAVA_REQUIREMENT)
 
     def test_exact_ci_java_version_is_accepted(self):
         for text in (
@@ -381,9 +409,20 @@ class StillOpenTest(unittest.TestCase):
             "- **OI-01:** Resolved in P3.",
             "- **OI-01:** Closed in P3.",
             "- **OI-01:** closed in P3.",
+            "- **OI-01:** Not yet resolved, but VE-02 closes OI-01.",
         ):
             with self.subTest(item=item):
                 self.assertTrue(still_open_problems([item], statuses))
+
+    def test_checks_continuation_and_following_bullet(self):
+        text = ("Still open:\n\n"
+                "- First item.\n"
+                "  Resolved by VE-02.\n\n"
+                "- Second item. Closed in P3.\n\n"
+                "Passed events elsewhere include VE-01.\n")
+        problems = still_open_problems(still_open_items(text), {"VE-02": "partly evidenced"})
+        self.assertEqual(problems, ["says closed: - First item. Resolved by VE-02.",
+                                    "says closed: - Second item. Closed in P3."])
 
     def test_passed_or_unknown_ve_is_rejected(self):
         self.assertTrue(still_open_problems(
@@ -402,6 +441,10 @@ class StillOpenTest(unittest.TestCase):
             "- **OI-02:** Trade study in P3; to be closed in P3.",
             "- **OI-03:** To be resolved by VE-01; currently unresolved.",
             "- **OI-04:** Blocked by VE-03 failure.",
+            "- **OI-01:** Not yet resolved. Awaiting VE-02.",
+            "- **OI-01:** Remains open until VE-02 closes it.",
+            "- **OI-01:** Hasn't yet been resolved by VE-02.",
+            "- **OI-01:** VE-02 closes it only if its remaining steps pass.",
         ):
             with self.subTest(item=item):
                 self.assertEqual(still_open_problems([item], statuses), [])
