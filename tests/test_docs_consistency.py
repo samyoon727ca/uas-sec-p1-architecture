@@ -60,15 +60,22 @@ def still_open_items(text: str) -> list[str]:
     if start is None:
         raise AssertionError("README.md has no 'Still open' list")
     items = []
+    after_blank = True
     for line in lines[start + 1:]:
         if not line.strip():
+            after_blank = True
             continue
         if line.startswith("- "):
             items.append(line)
-        elif items and line.startswith(("  ", "\t")):
+        elif items and (
+            line.startswith(("  ", "\t"))
+            # An unindented wrap can continue the same bullet paragraph.
+            or (not after_blank and not re.match(r" ?(?:#{1,6}(?:\s|$)|>|`{3,}|~{3,}|<!--)", line))
+        ):
             items[-1] += " " + line.strip()
         else:
             break
+        after_blank = False
     return items
 
 
@@ -85,7 +92,7 @@ VE_REF = re.compile(r"\bVE-\d+\b")
 def says_closed(item: str) -> bool:
     """Look for a closure claim within its clause so 'not yet resolved' or
     'until VE-02 closes it' doesn't mask a separate affirmative claim."""
-    for clause in re.split(r"[.,;:!?]|\bbut\b", item, flags=re.I):
+    for clause in re.split(r"[.,;:!?]|\b(?:and|but|or)\b", item, flags=re.I):
         for claim in CLOSURE_WORDS.finditer(clause):
             if OPEN_PREFIX.search(clause[:claim.start()]):
                 continue
@@ -424,6 +431,17 @@ class StillOpenTest(unittest.TestCase):
         self.assertEqual(problems, ["says closed: - First item. Resolved by VE-02.",
                                     "says closed: - Second item. Closed in P3."])
 
+    def test_checks_unindented_continuation_and_following_bullet(self):
+        text = ("Still open:\n\n"
+                "- First item.\n"
+                "Closed in P3.\n"
+                "- Second item. Resolved by VE-02.\n"
+                "## Verification evidence\n\n"
+                "Events elsewhere include VE-01.\n")
+        problems = still_open_problems(still_open_items(text), {"VE-02": "partly evidenced"})
+        self.assertEqual(problems, ["says closed: - First item. Closed in P3.",
+                                    "says closed: - Second item. Resolved by VE-02."])
+
     def test_passed_or_unknown_ve_is_rejected(self):
         self.assertTrue(still_open_problems(
             ["- **OI-01:** To be closed by VE-02 in P3."],
@@ -444,10 +462,17 @@ class StillOpenTest(unittest.TestCase):
             "- **OI-01:** Not yet resolved. Awaiting VE-02.",
             "- **OI-01:** Remains open until VE-02 closes it.",
             "- **OI-01:** Hasn't yet been resolved by VE-02.",
-            "- **OI-01:** VE-02 closes it only if its remaining steps pass.",
         ):
             with self.subTest(item=item):
                 self.assertEqual(still_open_problems([item], statuses), [])
+
+    def test_condition_only_qualifies_its_own_clause(self):
+        statuses = {"VE-02": "partly evidenced"}
+        conditional = "- **OI-01:** VE-02 closes it only if its remaining steps pass."
+        self.assertEqual(still_open_problems([conditional], statuses), [])
+
+        closed = "- **OI-01:** OI-01 was closed by VE-02 and will reopen if the checklist changes."
+        self.assertEqual(still_open_problems([closed], statuses), [f"says closed: {closed}"])
 
 
 if __name__ == "__main__":
