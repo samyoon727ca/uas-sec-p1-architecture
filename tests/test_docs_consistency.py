@@ -166,8 +166,15 @@ def sources_pins(text: str) -> dict[str, str]:
 
 
 # A token a reader can retrieve a source at: a tag such as v1.2.3, a commit of
-# 7 or more hex digits, a year, or a document revision ("Rev.").
-VERSION_TOKEN = re.compile(r"\bv\d+(?:\.\d+)+\b|\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b|\b(?:19|20)\d{2}\b|\bRev\.")
+# 7 or more hex digits, a date (2026-10-02) or month (2026-08, December 2021),
+# or a document revision ("Rev."). A bare year is not enough: "Latest (2026)"
+# names no version a reader can find.
+MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+VERSION_TOKEN = re.compile(
+    r"\bv\d+(?:\.\d+)+\b|\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b|"
+    r"\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?\b|"
+    rf"\b(?:{MONTHS})\s+(?:19|20)\d{{2}}\b|\bRev\."
+)
 # Words that name a moving target rather than a version.
 FLOATING_WORDS = {"current", "stable", "same", "master", "main", "latest", "beta", "list", "docs", "at", "access", "time", "of"}
 
@@ -180,7 +187,7 @@ def pin_problem(pin: str) -> str | None:
     if words[0] == "same":
         return "refers to another row; state the pin explicitly"
     if not VERSION_TOKEN.search(pin):
-        return "has no tag, commit, year or 'Rev.'"
+        return "has no tag, commit, date, month and year or 'Rev.'"
     return None
 
 
@@ -244,13 +251,14 @@ class ReferencesPinTest(unittest.TestCase):
 
     def test_floating_pins_are_rejected(self):
         for pin in ("Current", "Stable", "Same", "`master` at access", "Current list", "Beta at time of access",
-                    "`main` docs", "Same as PX4-SIGN, commit `b12d17f6`", "Latest release"):
+                    "`main` docs", "Same as PX4-SIGN, commit `b12d17f6`", "Latest release",
+                    "Current as of 2026", "Latest (2026)", "Accessed 2026", "Release 2026-13"):
             with self.subTest(pin=pin):
                 self.assertIsNotNone(pin_problem(pin))
 
     def test_retrievable_pins_are_accepted(self):
         for pin in ("`v5.1.5`", "Commit `2362c620`", "Posted 2026-05-18", "Rev. 1, December 2021",
-                    "Accessed 2026-10-02"):
+                    "Accessed 2026-10-02", "Release `2026-08`", "November 2006"):
             with self.subTest(pin=pin):
                 self.assertIsNone(pin_problem(pin))
 

@@ -61,7 +61,7 @@ Audit items that P1 closed after the audit of 2026-10-13. Each entry quotes the 
   - CMVP-140C ("Current list"): the page as updated 2026-08-21, whose latest change-log entry is 2026-06-22, with the Wayback Machine snapshot `20261001210954`. That snapshot, like the page on 2026-11-28, lists AES-GCM and SHA-2/SHA-3 and no ChaCha20, Poly1305 or BLAKE2.
 
   No "Used for" cell changed: the pinned version of each source agrees with it, so no conflict was added to [`owner-decisions.md`](owner-decisions.md). Which sources are cited, and their links, are unchanged.
-- **Check.** `tests/test_docs_consistency.py` (`ReferencesPinTest`) parses the Sources table and fails if any "Version pinned" cell has no version-like token (a tag such as `v1.2.3`, a commit of 7 or more hex digits, a year, or "Rev."), consists only of words such as Current, Stable, Same, `master` or `main`, or starts with "Same". It is run by the `traceability` job of `validate.yml`.
+- **Check.** `tests/test_docs_consistency.py` (`ReferencesPinTest`) parses the Sources table and fails if any "Version pinned" cell has no version-like token (a tag such as `v1.2.3`, a commit of 7 or more hex digits, a date such as 2026-10-02, a month such as `2026-08` or "December 2021", or "Rev."; a bare year is not enough), consists only of words such as Current, Stable, Same, `master` or `main`, or starts with "Same". It is run by the `traceability` job of `validate.yml`.
 - **Change.** The pull request that closes issue #46 (samyoon727ca/uas-sec-p1-architecture#46).
 
 ## 2026-11-28: P1-10 (cited by audit finding A-31)
